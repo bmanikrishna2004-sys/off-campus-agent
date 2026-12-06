@@ -26,15 +26,53 @@ EMAIL_OK = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 
 # ---------------- Google auth ----------------
-def auth() -> None:
+def auth() -> str:
+    """Open the browser for Google sign-in and save token.json. Returns the signed-in address."""
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     if not CREDS_FILE.exists():
-        sys.exit("credentials.json not found. Download it from Google Cloud (see README, step 4).")
+        raise RuntimeError("credentials.json not found. Upload it in Settings → Google.")
     flow = InstalledAppFlow.from_client_secrets_file(str(CREDS_FILE), SCOPES)
-    creds = flow.run_local_server(port=0, prompt="consent")
+    creds = flow.run_local_server(port=0, prompt="consent", timeout_seconds=300)
     TOKEN_FILE.write_text(creds.to_json())
-    print("Saved token.json. Sign-in done - use the SEPARATE agent Gmail when the browser asks.")
+    reset_google()
+    return gmail().users().getProfile(userId="me").execute()["emailAddress"]
+
+
+def reset_google() -> None:
+    """Forget cached credentials/services (after sign-in or sign-out)."""
+    for f in (_creds, gmail, sheets):
+        f.cache_clear()
+
+
+def google_account() -> str | None:
+    """Signed-in Gmail address, or None if not connected / token invalid."""
+    try:
+        return gmail().users().getProfile(userId="me").execute()["emailAddress"]
+    except Exception:
+        return None
+
+
+def create_tracker_sheet(title: str = "Placement Tracker") -> str:
+    """Create a new Google Sheet with the tracker tab and headers. Returns its ID."""
+    sheet = sheets().create(body={"properties": {"title": title},
+                                  "sheets": [{"properties": {"title": config.SHEET_TAB}}]}).execute()
+    sid = sheet["spreadsheetId"]
+    sheets().values().update(spreadsheetId=sid, range=f"'{config.SHEET_TAB}'!A1", valueInputOption="RAW",
+                             body={"values": [HEADERS]}).execute()
+    return sid
+
+
+def ensure_gmail_labels() -> list[str]:
+    """Create the GMAIL_LABELS in Gmail if missing. Returns the labels it created."""
+    existing = {lb["name"].lower() for lb in gmail().users().labels().list(userId="me").execute()["labels"]}
+    made = []
+    for name in config.GMAIL_LABELS:
+        if name.lower() not in existing:
+            gmail().users().labels().create(userId="me", body={
+                "name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"}).execute()
+            made.append(name)
+    return made
 
 
 @lru_cache(maxsize=1)
@@ -43,11 +81,11 @@ def _creds():
     from google.oauth2.credentials import Credentials
 
     if not TOKEN_FILE.exists():
-        raise RuntimeError("Not signed in to Google. Run: python tools.py auth")
+        raise RuntimeError("Not signed in to Google. Use Settings → Google → Sign in")
     creds = Credentials.from_authorized_user_file(str(TOKEN_FILE))
     if not set(SCOPES) <= set(creds.scopes or []):
-        raise RuntimeError("token.json is from the old version (missing permissions). "
-                           "Delete token.json and run: python tools.py auth")
+        raise RuntimeError("Google sign-in is from an older version. "
+                           "Sign in again in Settings → Google")
     if not creds.valid:
         creds.refresh(Request())
         TOKEN_FILE.write_text(creds.to_json())
@@ -113,7 +151,7 @@ def log_rows(rows: list[dict]) -> dict:
     if config.DRY_RUN:
         return {"ok": True, "dry_run": True, "logged": 0, "would_log": len(rows)}
     if not config.SHEET_ID:
-        return {"ok": False, "error": "SHEET_ID is empty in .env"}
+        return {"ok": False, "error": "No tracker sheet yet - create one in Settings → Google"}
     _ensure_tab()
     today = date.today().isoformat()
     values = [[str(r.get(h, today if h == "Date" else "") or "") for h in HEADERS] for r in rows]
@@ -127,7 +165,7 @@ def log_rows(rows: list[dict]) -> dict:
 def check_replies() -> dict:
     """For every row with Status Applied/Sent, look at its Gmail thread and mark Replied / Bounced."""
     if not config.SHEET_ID:
-        return {"ok": False, "error": "SHEET_ID is empty in .env"}
+        return {"ok": False, "error": "No tracker sheet yet - create one in Settings → Google"}
     _ensure_tab()
     me = gmail().users().getProfile(userId="me").execute()["emailAddress"].lower()
     rows = sheets().values().get(spreadsheetId=config.SHEET_ID,
@@ -169,7 +207,7 @@ def update_rows(updates: list[dict]) -> dict:
     if config.DRY_RUN:
         return {"ok": True, "dry_run": True, "updated": 0}
     if not config.SHEET_ID:
-        return {"ok": False, "error": "SHEET_ID is empty in .env"}
+        return {"ok": False, "error": "No tracker sheet yet - create one in Settings → Google"}
     _ensure_tab()
     fps = sheets().values().get(spreadsheetId=config.SHEET_ID,
                                 range=f"'{config.SHEET_TAB}'!K2:K").execute().get("values", [])
@@ -258,6 +296,6 @@ def fetch_gmail_posts(max_per_label: int = 25) -> dict:
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["auth"]:
-        auth()
+        print(f"Signed in as {auth()}. Use the SEPARATE agent Gmail.")
     else:
         print("Usage: python tools.py auth")

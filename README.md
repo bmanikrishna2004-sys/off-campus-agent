@@ -17,60 +17,35 @@ Built with **LangGraph** (agent), **MCP** (Gmail + Sheets tools), **LangSmith** 
 
 ---
 
-## Setup (once, about 30 min)
+## Setup (once, about 20 min, all inside the app)
 
-Use a **new folder** `placement-agent-v2` so your old version stays untouched.
-
-### 1. Files and packages
-Create each file from this project in the folder. Then, in the VS Code terminal (Ctrl+`):
+### 1. Install
+Unzip, open the folder in VS Code, and in the terminal (Ctrl+`):
 ```bash
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env
+streamlit run app.py
 ```
+The app opens in your browser. You don't need to create or edit `.env` or `profile.yaml` by hand.
 
-### 2. Free LLM key (Groq)
-1. Go to console.groq.com, sign in, then **API Keys → Create**.
-2. Paste the key into `.env` as `GROQ_API_KEY=...`.
+### 2. Open ⚙️ Settings (left sidebar) and go through the tabs
+The checklist at the top turns ✅ as you go.
 
-Want it fully offline instead? Set `LLM_PROVIDER=ollama` and run `ollama pull qwen2.5:3b`. It's slower on your laptop.
-Privacy note: with Groq or Gemini, post text and your profile summary are sent to that provider. Job posts are public, but don't put anything secret in `profile.yaml`.
+| Tab | What to do |
+|---|---|
+| 🤖 **AI model** | Click **Get a free key**, paste your Groq key, **Save**, then **Test model** |
+| 👤 **Profile** | Name, degree, phone, LinkedIn, a 1-2 line summary, skills, projects → **Save** |
+| 📄 **Roles & CVs** | One row per role type (default, ai_pm, agentic, fintech...) with its CV and cover-letter links. Add a row to add a role → **Save** |
+| 🔗 **Google** | **1:** follow the 5 steps and upload `credentials.json` (you can reuse the one from v1). **2:** **Sign in with Google**, using the separate agent Gmail. **3:** **Create a new tracker sheet for me**. **4 (optional):** create the Gmail labels and add the 2 filters shown |
+| 📏 **Rules** | Max post age, daily email limit, follow-up days |
+| 📊 **LangSmith & MCP** | Turn tracing on, paste your key, **Save**, **Test** |
+| 🩺 **Health check** | **Run health check** until there are no ❌ |
 
-### 3. LangSmith
-Paste your key into `LANGSMITH_API_KEY` in `.env`.
+### 3. Go live
+Back on the Dashboard, flip **Live mode: really send emails** in the sidebar. It stays locked until the required setup is done. Keep the daily limit at 10 for the first week with a new Gmail.
 
-### 4. Google (Gmail + Sheets), signed in as the SEPARATE agent Gmail
-1. In console.cloud.google.com, select your project and go to **APIs & Services → Library**. Enable **Gmail API** and **Google Sheets API**.
-2. **OAuth consent screen** → add the agent Gmail under **Test users**.
-3. **Credentials → Create credentials → OAuth client ID → Desktop app** → download the JSON and save it in the project folder as `credentials.json`. You can copy the one from v1.
-4. While signed in as the agent Gmail, create a blank Google Sheet. Copy the ID from its URL (`docs.google.com/spreadsheets/d/`**`THIS_PART`**`/edit`) into `SHEET_ID` in `.env`. The agent creates an `Applications` tab with headers by itself.
-5. Run `python tools.py auth` and sign in with the **agent Gmail**. Don't reuse v1's `token.json`: v2 needs extra permissions.
-
-### 5. Gmail labels (for automatic collection)
-**In the agent Gmail:** create labels `job-alerts` and `job-leads`, then add two filters (Settings → Filters → Create new filter):
-- From `jobalerts-noreply@linkedin.com` → Apply label `job-alerts`
-- From `<your friend's email>` OR `<your main email>` → Apply label `job-leads`
-
-**In your main Gmail** (where LinkedIn alerts arrive): Settings → Forwarding → add the agent Gmail and confirm it. Then add a filter: from `jobalerts-noreply@linkedin.com` → **Forward to** the agent Gmail.
-
-**On LinkedIn:** create job alerts for "AI Product Manager", "Associate Product Manager" and "Product Manager", set to **Daily**.
-
-**Your friend:** instead of DMing, they forward or email posts to the agent Gmail. Several posts in one mail are fine if separated by a line with `---`.
-
-### 6. Your profile
-Open `profile.yaml` and replace every `EDIT-ME`. Anything still marked `EDIT-ME` is never put in an email.
-
-**Adding a role later** (e.g. healthtech): copy a block under `roles:`, then change the key, the `description` and the links. You don't need to change any code.
-
-### 7. Check everything
-```bash
-python doctor.py
-```
-Fix the ❌ lines from top to bottom until it says *All good*. Then try the agent on 2 sample posts:
-```bash
-python agent.py
-```
+Privacy: with Groq or Gemini, post text and your profile summary are sent to that provider. Keys are stored only in `.env` on your laptop. `.gitignore` keeps `.env`, `credentials.json` and `token.json` out of GitHub.
 
 ---
 
@@ -100,22 +75,22 @@ streamlit run app.py
 5. **📈 Insights.** Funnel (collected → relevant → applied → responded → interview → offer), applications per day, by role, where your posts come from, and why posts were skipped.
 6. **🗂️ All posts.** Click any post to read it in full, re-analyze it or dismiss it.
 
-**Going live:** the app starts in `DRY_RUN=true` (sends and logs nothing). When drafts look right, set `DRY_RUN=false` in `.env` and restart Streamlit. Keep `DAILY_SEND_CAP=10` for the first week with a new Gmail. Follow-ups count toward the cap. Anything you track while in dry run stays local: click **⬆️ Sync to sheet** in the Tracker once you're live.
+**Practice vs live:** the app starts in practice mode (nothing is sent or written to the sheet). Flip **Live mode** in the sidebar when drafts look right. Follow-ups count toward the daily limit. Anything you track in practice mode stays local: click **⬆️ Sync to sheet** in the Tracker once you're live.
 
 ---
 
 ## Troubleshooting
 
-Run `python doctor.py` first. Common issues:
+Run **Settings → 🩺 Health check** (or `python doctor.py`) first. Common issues:
 
 | Symptom | Fix |
 |---|---|
-| `model ... decommissioned / not found` | Model was retired. Put a current one in `GROQ_MODEL` (see console.groq.com/docs/models) |
-| `token.json is from the old version` | Delete `token.json` and run `python tools.py auth` |
+| `model ... decommissioned / not found` | Model was retired. Change **Model** in Settings → AI model (see console.groq.com/docs/models) |
+| `Google sign-in is from an older version` | Settings → Google → **Switch account** and sign in again |
 | `access_denied` in Google sign-in | Add the agent Gmail as a **Test user** on the OAuth consent screen |
-| `Rate limit` (429) | Set `LLM_CONCURRENCY=2` in `.env` |
-| MCP errors | Set `USE_MCP=false` in `.env`. The same tools are then called directly |
-| Gmail fetch says `Labels not found` | Label names in Gmail must match `GMAIL_LABELS` in `.env` |
+| `Rate limit` (429) | Settings → AI model → Advanced → lower *Posts analysed in parallel* |
+| MCP errors | Settings → LangSmith & MCP → turn MCP off. The same tools are then called directly |
+| Gmail fetch says `Labels not found` | Settings → Google → step 4 → **Save & create labels** |
 | Analyze shows `failed` | Usually network or key problems. Fix it and click Analyze again: failed posts are retried |
 | Clipboard collector sees nothing | Run it in its own terminal, inside the `.venv` |
 | Start over with an empty queue | Stop the app and delete `data/state.db` |
@@ -126,7 +101,10 @@ Run `python doctor.py` first. Common issues:
 
 | File | Role |
 |---|---|
-| `app.py` | Streamlit UI: collect, apply, track, follow up, insights |
+| `app.py` | Entry point (page navigation) |
+| `views/dashboard.py` | Collect, apply, track, follow up, insights |
+| `views/settings.py` | All setup: model, profile, roles, Google, rules, LangSmith, health check |
+| `setup_status.py` | Setup checklist |
 | `.streamlit/config.toml` | UI theme |
 | `agent.py` | LangGraph graph: prefilter → extract → find_emails → screen → draft |
 | `tools.py` | Gmail and Sheets functions + `python tools.py auth` |
@@ -136,7 +114,7 @@ Run `python doctor.py` first. Common issues:
 | `config.py` | Settings, role → CV picking, LLM choice |
 | `clip_collector.py` | Ctrl+C collector |
 | `doctor.py` | Health check |
-| `profile.yaml` / `.env` | Your details / your keys and switches |
+| `profile.yaml` / `.env` | Your details / your keys and switches. Written by the Settings page |
 
 ---
 

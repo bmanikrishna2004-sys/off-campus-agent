@@ -1,15 +1,32 @@
-"""Settings, profile helpers and the LLM factory. Everything else imports from here."""
+"""Settings, profile helpers and the LLM factory. Everything else imports from here.
+
+All settings can be edited from the app (Settings page): it writes .env / profile.yaml and calls reload().
+"""
 import os
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 DATA_DIR.mkdir(exist_ok=True)
-load_dotenv(ROOT / ".env")
+ENV_PATH = ROOT / ".env"
+PROFILE_PATH = ROOT / "profile.yaml"
+load_dotenv(ENV_PATH)
+
+# Every setting the app manages, grouped as they are written to .env
+ENV_GROUPS = {
+    "LLM": ["LLM_PROVIDER", "GROQ_API_KEY", "GROQ_MODEL", "GOOGLE_API_KEY", "GEMINI_MODEL", "OLLAMA_MODEL",
+            "FALLBACK_TO_OLLAMA", "LLM_CONCURRENCY"],
+    "LangSmith": ["LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT"],
+    "Rules": ["MAX_POST_AGE_DAYS", "DAILY_SEND_CAP", "FOLLOWUP_DAYS", "DRY_RUN"],
+    "Google": ["SHEET_ID", "SHEET_TAB", "GMAIL_LABELS"],
+    "MCP": ["USE_MCP"],
+}
+ENV_KEYS = [k for keys in ENV_GROUPS.values() for k in keys]
+SECRET_KEYS = {"GROQ_API_KEY", "GOOGLE_API_KEY", "LANGSMITH_API_KEY"}
 
 
 def env(name: str, default: str = "") -> str:
@@ -28,15 +45,63 @@ def env_int(name: str, default: int) -> int:
         return default
 
 
-LLM_PROVIDER = env("LLM_PROVIDER", "groq").lower()
-MAX_POST_AGE_DAYS = env_int("MAX_POST_AGE_DAYS", 2)
-DAILY_SEND_CAP = env_int("DAILY_SEND_CAP", 10)
-DRY_RUN = env_bool("DRY_RUN", True)
-USE_MCP = env_bool("USE_MCP", True)
-SHEET_ID = env("SHEET_ID")
-SHEET_TAB = env("SHEET_TAB", "Applications")
-GMAIL_LABELS = [x.strip() for x in env("GMAIL_LABELS", "job-alerts,job-leads").split(",") if x.strip()]
-LLM_CONCURRENCY = env_int("LLM_CONCURRENCY", 1 if LLM_PROVIDER == "ollama" else 4)
+def _load_settings() -> None:
+    global LLM_PROVIDER, MAX_POST_AGE_DAYS, DAILY_SEND_CAP, DRY_RUN, USE_MCP, SHEET_ID, SHEET_TAB, \
+        GMAIL_LABELS, LLM_CONCURRENCY, FOLLOWUP_DAYS
+    LLM_PROVIDER = env("LLM_PROVIDER", "groq").lower()
+    MAX_POST_AGE_DAYS = env_int("MAX_POST_AGE_DAYS", 2)
+    DAILY_SEND_CAP = env_int("DAILY_SEND_CAP", 10)
+    FOLLOWUP_DAYS = env_int("FOLLOWUP_DAYS", 7)
+    DRY_RUN = env_bool("DRY_RUN", True)
+    USE_MCP = env_bool("USE_MCP", True)
+    SHEET_ID = env("SHEET_ID")
+    SHEET_TAB = env("SHEET_TAB", "Applications")
+    GMAIL_LABELS = [x.strip() for x in env("GMAIL_LABELS", "job-alerts,job-leads").split(",") if x.strip()]
+    LLM_CONCURRENCY = env_int("LLM_CONCURRENCY", 1 if LLM_PROVIDER == "ollama" else 4)
+
+
+_load_settings()
+
+
+def reload() -> None:
+    """Re-read .env into os.environ and every setting above, and reset cached clients."""
+    values = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
+    for k in ENV_KEYS:
+        if values.get(k):
+            os.environ[k] = str(values[k])
+        else:
+            os.environ.pop(k, None)
+    _load_settings()
+    get_llm.cache_clear()
+    try:  # LangSmith caches env lookups and its client; reset so tracing changes apply immediately
+        import langsmith.run_trees as rt
+        import langsmith.utils as lu
+        lu.get_env_var.cache_clear()
+        lu.get_tracer_project.cache_clear()
+        rt._CLIENT = None
+    except Exception:
+        pass
+
+
+def save_env(updates: dict) -> None:
+    """Merge updates into .env (empty string = remove) and reload."""
+    current = {k: v for k, v in (dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}).items() if v is not None}
+    for k, v in updates.items():
+        v = "" if v is None else str(v).strip()
+        if v:
+            current[k] = v
+        else:
+            current.pop(k, None)
+    lines = ["# Managed by the Placement Agent app (Settings page). Editing by hand also works.", ""]
+    for group, keys in ENV_GROUPS.items():
+        lines.append(f"# ---- {group} ----")
+        lines += [f"{k}={current[k]}" for k in keys if k in current]
+        lines.append("")
+    extra = [k for k in current if k not in ENV_KEYS]
+    if extra:
+        lines += ["# ---- Other ----"] + [f"{k}={current[k]}" for k in extra]
+    ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    reload()
 
 
 # ---------------- profile ----------------
@@ -49,14 +114,22 @@ def clean(v) -> str | None:
 
 
 def load_profile() -> dict:
-    path = ROOT / "profile.yaml"
-    return _load_profile_cached(path.stat().st_mtime)  # reloads automatically when you save the file
+    if not PROFILE_PATH.exists():
+        return {}
+    return _load_profile_cached(PROFILE_PATH.stat().st_mtime_ns)  # reloads automatically when the file changes
 
 
 @lru_cache(maxsize=4)
-def _load_profile_cached(_mtime: float) -> dict:
-    with open(ROOT / "profile.yaml", encoding="utf-8") as f:
+def _load_profile_cached(_mtime: int) -> dict:
+    with open(PROFILE_PATH, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
+
+
+def save_profile(p: dict) -> None:
+    header = "# Managed by the Placement Agent app (Settings page). Editing by hand also works.\n"
+    PROFILE_PATH.write_text(header + yaml.safe_dump(p, sort_keys=False, allow_unicode=True, width=110),
+                            encoding="utf-8")
+    _load_profile_cached.cache_clear()
 
 
 def role_options(p: dict) -> dict:

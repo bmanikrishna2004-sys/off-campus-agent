@@ -14,7 +14,7 @@ langchain-ollama>=1.0
 mcp>=1.9
 
 # UI
-streamlit>=1.40
+streamlit>=1.45
 pandas>=2.0
 
 # Gmail + Google Sheets

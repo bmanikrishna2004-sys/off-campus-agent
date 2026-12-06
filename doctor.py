@@ -5,21 +5,20 @@ import os
 import sys
 import time
 
-sys.stdout.reconfigure(errors="replace")  # Windows consoles without emoji support
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(errors="replace")  # Windows consoles without emoji support
 OK, BAD, WARN = "✅", "❌", "⚠️ "
 problems = 0
 
 
-def check(name, fn):
-    global problems
+def check(name, fn) -> tuple[str, str, str]:
+    """Returns (name, "ok" | "warn" | "bad", message)."""
     try:
-        msg = fn()
-        print(f"{OK} {name}" + (f": {msg}" if msg else ""))
+        return name, "ok", fn() or ""
     except Warning as w:
-        print(f"{WARN}{name}: {w}")
+        return name, "warn", str(w)
     except Exception as e:
-        problems += 1
-        print(f"{BAD} {name}: {type(e).__name__}: {e}")
+        return name, "bad", f"{type(e).__name__}: {e}"
 
 
 def python_version():
@@ -46,7 +45,7 @@ def packages():
 def env_file():
     import config
     if not (config.ROOT / ".env").exists():
-        raise RuntimeError("No .env file. Copy .env.example to .env and fill it in.")
+        raise RuntimeError("No settings saved yet. Open the app's Settings page (or copy .env.example to .env).")
     key = {"groq": "GROQ_API_KEY", "gemini": "GOOGLE_API_KEY"}.get(config.LLM_PROVIDER)
     if key and not config.env(key):
         raise RuntimeError(f"LLM_PROVIDER={config.LLM_PROVIDER} but {key} is empty in .env")
@@ -62,9 +61,9 @@ def llm():
     except Exception as e:
         msg = str(e).lower()
         if any(w in msg for w in ("decommission", "not found", "does not exist", "404", "model_not_found")):
-            raise RuntimeError(f"model name is retired/wrong. Change the *_MODEL line in .env. ({str(e)[:120]})")
+            raise RuntimeError(f"model name is retired/wrong. Change the Model in Settings → AI model. ({str(e)[:120]})")
         if any(w in msg for w in ("401", "invalid api key", "api_key", "permission")):
-            raise RuntimeError(f"API key rejected - check it in .env. ({str(e)[:120]})")
+            raise RuntimeError(f"API key rejected - paste it again in Settings → AI model. ({str(e)[:120]})")
         raise
     if out.get("ok") is not True:
         raise RuntimeError(f"unexpected reply {out}")
@@ -96,7 +95,7 @@ def langsmith():
     if not config.env_bool("LANGSMITH_TRACING", False):
         raise Warning("LANGSMITH_TRACING is off - no traces will be recorded")
     if not config.env("LANGSMITH_API_KEY"):
-        raise RuntimeError("LANGSMITH_TRACING=true but LANGSMITH_API_KEY is empty")
+        raise RuntimeError("LangSmith is on but has no API key - add it in Settings → LangSmith")
     from langsmith import Client
     Client().list_projects(limit=1).__next__()
     return f"key works, project '{config.env('LANGSMITH_PROJECT', 'default')}'"
@@ -106,14 +105,14 @@ def google():
     import config
     import tools
     if not tools.CREDS_FILE.exists():
-        raise RuntimeError("credentials.json missing (README step 4)")
+        raise RuntimeError("credentials.json missing - upload it in Settings → Google")
     me = tools.gmail().users().getProfile(userId="me").execute()["emailAddress"]
     msg = f"Gmail signed in as {me}"
     if config.SHEET_ID:
         title = tools.sheets().get(spreadsheetId=config.SHEET_ID).execute()["properties"]["title"]
         msg += f"; sheet '{title}' reachable"
     else:
-        raise Warning(msg + "; SHEET_ID is empty in .env")
+        raise Warning(msg + "; no tracker sheet yet - create one in Settings → Google")
     return msg
 
 
@@ -133,10 +132,21 @@ def mcp_server():
     return ", ".join(asyncio.run(asyncio.wait_for(names(), 30)))
 
 
+CHECKS = [("Python", python_version), ("Packages", packages), ("Settings (.env)", env_file), ("AI model", llm),
+          ("Ollama", ollama_fallback), ("Profile", profile), ("LangSmith", langsmith),
+          ("Google (Gmail + Sheet)", google), ("MCP server", mcp_server)]
+
+
+def run_checks():
+    """Yield (name, level, message) for every check - used by the app's Health check."""
+    for name, fn in CHECKS:
+        yield check(name, fn)
+
+
 if __name__ == "__main__":
-    for name, fn in [("Python", python_version), ("Packages", packages), (".env", env_file), ("LLM", llm),
-                     ("Ollama", ollama_fallback), ("profile.yaml", profile), ("LangSmith", langsmith),
-                     ("Google (Gmail + Sheet)", google), ("MCP server", mcp_server)]:
-        check(name, fn)
+    icons = {"ok": OK, "warn": WARN, "bad": BAD}
+    for name, level, msg in run_checks():
+        problems += level == "bad"
+        print(f"{icons[level]} {name}" + (f": {msg}" if msg else ""))
     print("\nAll good - run: streamlit run app.py" if not problems else
           f"\n{problems} problem(s). Fix the ❌ lines top to bottom, then run this again.")
