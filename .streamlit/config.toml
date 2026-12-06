@@ -1,0 +1,8 @@
+[theme]
+primaryColor = "#4F46E5"
+
+[server]
+runOnSave = true
+
+[browser]
+gatherUsageStats = false

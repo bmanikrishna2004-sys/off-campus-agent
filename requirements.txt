@@ -1,0 +1,25 @@
+# Core agent
+langgraph>=1.0
+langchain-core>=1.0
+langsmith>=0.4
+python-dotenv>=1.0
+pyyaml>=6.0
+
+# LLM providers (the app only loads the one you pick in .env)
+langchain-groq>=1.0
+langchain-google-genai>=4.0
+langchain-ollama>=1.0
+
+# MCP (works with both mcp 1.x and 2.x)
+mcp>=1.9
+
+# UI
+streamlit>=1.40
+pandas>=2.0
+
+# Gmail + Google Sheets
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+
+# Clipboard collector
+pyperclip>=1.9

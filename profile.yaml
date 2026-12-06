@@ -1,0 +1,46 @@
+# Anything containing EDIT-ME is ignored (never put into an email).
+
+name: "EDIT-ME Your full name"
+college: "IIT Kharagpur"
+degree: "EDIT-ME e.g. B.Tech in ... (2026)"
+phone: "EDIT-ME"
+email: "EDIT-ME the separate Gmail you send from"
+linkedin: "EDIT-ME https://www.linkedin.com/in/..."
+github: "EDIT-ME"
+
+summary: >
+  EDIT-ME One or two lines: who you are and why product. e.g. Final-year IIT Kharagpur
+  student who builds AI agents and RAG systems, looking for full-time product roles.
+
+skills:
+  - "EDIT-ME e.g. Product discovery, PRDs, SQL, Python, LLM agents (LangGraph, MCP), RAG"
+
+# focus = which role key(s) a project is most relevant to (keys from `roles:` below)
+projects:
+  - name: "Placement agent (LangGraph + MCP + LangSmith)"
+    focus: [agentic, ai_pm]
+    line: "Multi-agent job-application assistant with human approval, Gmail/Sheets via MCP, traced in LangSmith."
+  - name: "EDIT-ME RAG project"
+    focus: [ai_pm]
+    line: "EDIT-ME one line with a result/number"
+
+# ---------------- Roles ----------------
+# Add a new role any time: copy a block, change the key, description and links.
+# The model reads `description` to choose a role, so make it specific.
+# Missing cv / cover_letter falls back to `default`.
+roles:
+  default:
+    description: "General product management"
+    cv: "EDIT-ME https://drive.google.com/..."
+    cover_letter: "EDIT-ME https://drive.google.com/..."
+  ai_pm:
+    description: "AI / ML product manager: ML-powered features, GenAI products, data products"
+    cv: "EDIT-ME"
+    cover_letter: "EDIT-ME"
+  agentic:
+    description: "Agentic AI, AI agents, copilots, LLM platforms and developer tools"
+    cv: "EDIT-ME"
+    cover_letter: "EDIT-ME"
+  fintech:
+    description: "Fintech: payments, UPI, lending, banking, insurance, wealth products"
+    cv: "EDIT-ME"
